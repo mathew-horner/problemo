@@ -8,7 +8,7 @@ impl Variant {
         // Validate the u16 -> StatusCode conversion to ensure it won't fail at runtime.
         if let Some(status) = &self.status {
             if !validate_status(&status) {
-                return Err(syn::Error::new(self.node.ident.span(), "invalid `status`"));
+                return Err(syn::Error::new(status.span(), "invalid `status`"));
             }
         }
 
