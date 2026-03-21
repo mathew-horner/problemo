@@ -11,11 +11,12 @@ pub(crate) struct Variant {
     pub(crate) type_: Option<LitStr>,
     pub(crate) status: Option<LitInt>,
     pub(crate) title: Option<LitStr>,
+    pub(crate) detail: Option<LitStr>,
 }
 
 impl Variant {
     fn new(node: syn::Variant) -> Self {
-        Self { node, type_: None, status: None, title: None }
+        Self { node, type_: None, status: None, title: None, detail: None }
     }
 }
 

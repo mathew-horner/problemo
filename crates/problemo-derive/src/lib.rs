@@ -3,7 +3,7 @@ extern crate proc_macro;
 use quote::quote;
 use syn::{ItemEnum, parse_macro_input};
 
-use crate::codegen::{option_cow, option_status, variant_pattern};
+use crate::codegen::{option_cow, option_status, variant_pattern, variant_pattern_ignore_all};
 use crate::variant::Variant;
 
 mod codegen;
@@ -21,19 +21,27 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
             Err(error) => return error.to_compile_error().into(),
         };
 
-    let (type_arms, (status_arms, title_arms)): (Vec<_>, (Vec<_>, Vec<_>)) = variants
-        .iter()
-        .map(|variant| {
-            let variant_pattern = variant_pattern(ident, &variant.node);
-            let type_ = option_cow(variant.type_.as_ref());
-            let status = option_status(variant.status.as_ref());
-            let title = option_cow(variant.title.as_ref());
-            let type_arm = quote!(#variant_pattern => #type_);
-            let status_arm = quote!(#variant_pattern => #status);
-            let title_arm = quote!(#variant_pattern => #title);
-            (type_arm, (status_arm, title_arm))
-        })
-        .unzip();
+    let mut type_arms = Vec::new();
+    let mut status_arms = Vec::new();
+    let mut title_arms = Vec::new();
+    let mut detail_arms = Vec::new();
+
+    for variant in variants {
+        let variant_pattern_ignore_all = variant_pattern_ignore_all(ident, &variant.node);
+        let type_ = option_cow(variant.type_.as_ref());
+        let status = option_status(variant.status.as_ref());
+        let title = option_cow(variant.title.as_ref());
+
+        let detail_variant_pattern = variant_pattern(ident, &variant);
+        let detail = codegen::option(variant.detail.as_ref(), |value| {
+            quote!(Some(std::borrow::Cow::Owned(format!(#value))))
+        });
+
+        type_arms.push(quote!(#variant_pattern_ignore_all => #type_));
+        status_arms.push(quote!(#variant_pattern_ignore_all => #status));
+        title_arms.push(quote!(#variant_pattern_ignore_all => #title));
+        detail_arms.push(quote!(#detail_variant_pattern => #detail));
+    }
 
     let output = quote! {
         impl #generics From<#ident #generics> for ::problemo::Problem {
@@ -47,10 +55,14 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
                 let title = match &custom {
                     #(#title_arms),*
                 };
+                let detail = match &custom {
+                    #(#detail_arms),*
+                };
                 ::problemo::Problem {
                     type_,
                     status,
                     title,
+                    detail,
                     ..Default::default()
                 }
             }

@@ -7,6 +7,7 @@ mod kw {
     syn::custom_keyword!(type_);
     syn::custom_keyword!(status);
     syn::custom_keyword!(title);
+    syn::custom_keyword!(detail);
 }
 
 pub(super) fn parse(state: &mut Variant, input: &mut ParseStream) -> Result<(), syn::Error> {
@@ -20,6 +21,9 @@ pub(super) fn parse(state: &mut Variant, input: &mut ParseStream) -> Result<(), 
     } else if lookahead.peek(kw::title) {
         let title = parse_title(state, input)?;
         state.title = Some(title);
+    } else if lookahead.peek(kw::detail) {
+        let detail = parse_detail(state, input)?;
+        state.detail = Some(detail);
     } else {
         return Err(lookahead.error());
     }
@@ -60,4 +64,16 @@ fn parse_title(state: &Variant, input: &mut ParseStream) -> Result<LitStr, syn::
     }
 
     Ok(title)
+}
+
+fn parse_detail(state: &Variant, input: &mut ParseStream) -> Result<LitStr, syn::Error> {
+    let keyword = input.parse::<kw::detail>()?;
+    input.parse::<Token![=]>()?;
+    let detail: LitStr = input.parse()?;
+
+    if state.detail.is_some() {
+        return Err(syn::Error::new_spanned(keyword, "duplicate `detail` field"));
+    }
+
+    Ok(detail)
 }

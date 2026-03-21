@@ -3,6 +3,7 @@
 #![expect(unused)]
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path, State};
@@ -17,16 +18,31 @@ use uuid::Uuid;
 #[derive(Problem)]
 enum Error<'a> {
     /// The requested transaction failed.
-    #[problem(type_ = "TRANSACTION", status = 400, title = "Transaction Failed")]
-    Transaction { account_id: Cow<'a, str>, transaction_id: Uuid, details: TransactionDetails },
+    #[problem(
+        type_ = "TRANSACTION",
+        status = 400,
+        title = "Transaction Failed",
+        detail = "{detail}"
+    )]
+    Transaction { account_id: Cow<'a, str>, transaction_id: Uuid, detail: TransactionErrorDetails },
 }
 
 #[derive(Serialize)]
-struct TransactionDetails {
+struct TransactionErrorDetails {
     /// The account balance at the time of the transaction.
     account_balance: u32,
     /// The requested transaction delta.
     delta: i32,
+}
+
+impl fmt::Display for TransactionErrorDetails {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "could not apply transaction with delta of ${} to account with a balance of ${}",
+            self.delta, self.account_balance
+        )
+    }
 }
 
 #[derive(Deserialize)]
@@ -72,7 +88,7 @@ fn transact<'a>(
         return Err(Error::Transaction {
             account_id: account_id.into(),
             transaction_id,
-            details: TransactionDetails { account_balance: *balance, delta: tx.delta },
+            detail: TransactionErrorDetails { account_balance: *balance, delta: tx.delta },
         });
     }
 
