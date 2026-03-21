@@ -109,19 +109,15 @@ async fn post_transaction(
 
     let transaction_id = Uuid::new_v4();
     let previous_balance = account.balance;
-    let result = 'tx: {
-        let new_balance = account.balance as i32 + tx.delta;
-        if new_balance < 0 {
-            break 'tx Err(Error::Transaction {
-                account_id: Cow::Borrowed(&account_id),
-                transaction_id,
-                detail: TransactionErrorDetails {
-                    account_balance: account.balance,
-                    delta: tx.delta,
-                },
-            });
-        }
-        account.balance = new_balance as u32;
+    let new_balance = account.balance as i32 + tx.delta;
+
+    let result = if new_balance < 0 {
+        Err(Error::Transaction {
+            account_id: Cow::Borrowed(&account_id),
+            transaction_id,
+            detail: TransactionErrorDetails { account_balance: account.balance, delta: tx.delta },
+        })
+    } else {
         Ok(())
     };
 
