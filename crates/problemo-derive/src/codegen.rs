@@ -55,7 +55,7 @@ pub(crate) fn fstring_arm(
             let fstring = lit.value();
             let used_fields: Vec<_> = (0..fields.unnamed.len())
                 .into_iter()
-                .filter(|idx| fstring.contains(&format!("{{{idx}}}")))
+                .filter(|&idx| fstring_uses(&fstring, idx))
                 .map(tuple_field_ident)
                 .collect();
 
@@ -75,4 +75,9 @@ pub(crate) fn fstring_arm(
 /// Generate name for a tuple field at the given index.
 fn tuple_field_ident(idx: usize) -> syn::Ident {
     syn::Ident::new(&format!("v{idx}"), proc_macro2::Span::call_site())
+}
+
+/// Is the given tuple index used in the fstring?
+fn fstring_uses(fstring: &str, idx: usize) -> bool {
+    fstring.contains(&format!("{{{idx}}}")) || fstring.contains(&format!("{{{idx}:?}}"))
 }
