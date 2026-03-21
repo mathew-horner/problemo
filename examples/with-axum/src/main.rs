@@ -16,28 +16,18 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[derive(Problem)]
+#[problem(default)]
 enum Error<'a> {
     /// The requested account does not exist.
-    #[problem(
-        type_ = "{{BASE_URL}}/problems/bad-account-id",
-        status = 404,
-        title = "Account Not Found",
-        detail = "account with id {0} does not exist"
-    )]
+    #[problem(status = 404, detail = "account with id {0} does not exist")]
     NoAccount(Cow<'a, str>),
 
     /// The requested transaction does not exist.
-    #[problem(
-        type_ = "{{BASE_URL}}/problems/bad-transaction-id",
-        status = 404,
-        title = "Transaction Not Found",
-        detail = "transaction with id {0} does not exist"
-    )]
+    #[problem(status = 404, detail = "transaction with id {0} does not exist")]
     NoTransaction(Uuid),
 
     /// The requested transaction failed.
     #[problem(
-        type_ = "{{BASE_URL}}/problems/transaction-failure",
         status = 400,
         title = "Transaction Failed",
         detail = "{detail}",
@@ -179,5 +169,6 @@ async fn main() {
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
+    println!("server listening at http://localhost:3000");
     axum::serve(listener, app).await.unwrap();
 }
