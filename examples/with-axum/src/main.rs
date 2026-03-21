@@ -17,13 +17,26 @@ use uuid::Uuid;
 
 #[derive(Problem)]
 #[problem(default)]
-enum Error {
+enum Error<'a> {
     /// The requested account does not exist.
-    NoAccount,
+    #[problem(status = 404, title = "Account Not Found", detail = "account with id {0} not found")]
+    NoAccount(Cow<'a, str>),
+
     /// The requested transaction does not exist.
-    NoTransaction,
+    #[problem(
+        status = 404,
+        title = "Transaction Not Found",
+        detail = "transaction with id {0} not found"
+    )]
+    NoTransaction(Uuid),
+
     /// The requested transaction failed.
-    Transaction,
+    #[problem(
+        title = "Transaction Failed",
+        detail = "{detail}",
+        instance = "{{BASE_URL}}/accounts/{account_id}/transactions/{transaction_id}"
+    )]
+    Transaction { account_id: Cow<'a, str>, transaction_id: Uuid, detail: TransactionErrorDetails },
 }
 
 #[derive(Serialize)]
@@ -83,13 +96,23 @@ async fn post_transaction(
     Json(tx): Json<TransactionRequest>,
 ) -> Result<NoContent, Problem> {
     let mut accounts = state.accounts.write().unwrap();
-    let mut account = accounts.get_mut(&account_id).ok_or_else(|| Error::NoAccount)?;
+    let mut account = accounts
+        .get_mut(&account_id)
+        .ok_or_else(|| Error::NoAccount(Cow::Borrowed(&account_id)))?;
 
     let transaction_id = Uuid::new_v4();
     let previous_balance = account.balance;
     let new_balance = account.balance as i32 + tx.delta;
 
-    let result = if new_balance < 0 { Err(Error::Transaction) } else { Ok(()) };
+    let result = if new_balance < 0 {
+        Err(Error::Transaction {
+            account_id: account_id.into(),
+            transaction_id,
+            detail: TransactionErrorDetails { account_balance: previous_balance, delta: tx.delta },
+        })
+    } else {
+        Ok(())
+    };
 
     account.transactions.push(Transaction {
         id: transaction_id,
@@ -107,14 +130,14 @@ async fn get_transaction(
     Path((account_id, transaction_id)): Path<(String, Uuid)>,
 ) -> Result<Json<Transaction>, Problem> {
     let accounts = state.accounts.read().unwrap();
-    let account = accounts.get(&account_id).ok_or_else(|| Error::NoAccount)?;
+    let account = accounts.get(&account_id).ok_or_else(|| Error::NoAccount(account_id.into()))?;
 
     let tx = account
         .transactions
         .iter()
         .find(|tx| tx.id == transaction_id)
         .cloned()
-        .ok_or_else(|| Error::NoTransaction)?;
+        .ok_or_else(|| Error::NoTransaction(transaction_id))?;
 
     Ok(Json(tx))
 }
@@ -124,8 +147,7 @@ async fn list_transactions(
     Path(account_id): Path<String>,
 ) -> Result<Json<Vec<Transaction>>, Problem> {
     let accounts = state.accounts.read().unwrap();
-    let account = accounts.get(&account_id).ok_or_else(|| Error::NoAccount)?;
-
+    let account = accounts.get(&account_id).ok_or_else(|| Error::NoAccount(account_id.into()))?;
     Ok(Json(account.transactions.clone()))
 }
 
