@@ -7,7 +7,7 @@ use serde::{Serialize, Serializer};
 
 mod frameworks;
 
-#[derive(Default, Serialize)]
+#[derive(Serialize)]
 pub struct Problem {
     /// The "type" member is a JSON string containing a URI reference that
     /// identifies the problem type.
@@ -57,6 +57,19 @@ impl Problem {
             detail: self.detail,
             instance: self.instance,
             extensions,
+        }
+    }
+}
+
+impl Default for Problem {
+    fn default() -> Self {
+        Self {
+            type_: None,
+            status: StatusCode::BAD_REQUEST,
+            title: None,
+            detail: None,
+            instance: None,
+            extensions: serde_json::Value::Null,
         }
     }
 }

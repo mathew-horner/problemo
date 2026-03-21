@@ -28,7 +28,6 @@ enum Error<'a> {
 
     /// The requested transaction failed.
     #[problem(
-        status = 400,
         title = "Transaction Failed",
         detail = "{detail}",
         instance = "{{BASE_URL}}/accounts/{account_id}/transactions/{transaction_id}"

@@ -53,7 +53,7 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
             .status
             .as_ref()
             .map(|status| quote!(#variant_pattern_ignore_all => ::http::StatusCode::from_u16(#status).unwrap()))
-            .unwrap_or_else(|| quote!(#variant_pattern_ignore_all => ::http::StatusCode::default()));
+            .unwrap_or_else(|| quote!(#variant_pattern_ignore_all => ::http::StatusCode::BAD_REQUEST));
 
         status_arms.push(status_arm);
         type_arms.push(format_string_arm(variant.type_.as_ref()));
