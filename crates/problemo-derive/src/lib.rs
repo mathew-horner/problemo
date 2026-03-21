@@ -41,20 +41,19 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
 
     for variant in variants {
         let variant_pattern_ignore_all = variant_pattern_ignore_all(enum_ident, &variant.node);
-        let none_arm = || quote!(#variant_pattern_ignore_all => None);
         let format_string_arm = |format_string: Option<&syn::LitStr>| {
             format_string
                 .map(|format_string| {
                     codegen::format_string_arm(format_string, enum_ident, &variant)
                 })
-                .unwrap_or_else(none_arm)
+                .unwrap_or_else(|| quote!(#variant_pattern_ignore_all => None))
         };
 
         let status_arm = variant
             .status
             .as_ref()
-            .map(|status| quote!(#variant_pattern_ignore_all => Some(::http::StatusCode::from_u16(#status).unwrap())))
-            .unwrap_or_else(none_arm);
+            .map(|status| quote!(#variant_pattern_ignore_all => ::http::StatusCode::from_u16(#status).unwrap()))
+            .unwrap_or_else(|| quote!(#variant_pattern_ignore_all => ::http::StatusCode::default()));
 
         status_arms.push(status_arm);
         type_arms.push(format_string_arm(variant.type_.as_ref()));
