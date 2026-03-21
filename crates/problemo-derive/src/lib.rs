@@ -1,24 +1,33 @@
 extern crate proc_macro;
 
 use http::StatusCode;
-use proc_macro::TokenStream;
-use quote::quote;
+use proc_macro2::TokenStream;
+use quote::{ToTokens, quote};
 use syn::parse::ParseStream;
 use syn::{ItemEnum, LitInt, LitStr, Token, parse_macro_input};
 
 struct Variant {
-    original: syn::Variant,
-    status: u16,
-    title: proc_macro2::TokenStream,
+    node: syn::Variant,
+    status: Option<LitInt>,
+    title: Option<TokenStream>,
+}
+
+impl Variant {
+    fn new(node: syn::Variant) -> Self {
+        Self { node, status: None, title: None }
+    }
 }
 
 impl TryFrom<syn::Variant> for Variant {
     type Error = syn::Error;
 
     fn try_from(node: syn::Variant) -> Result<Self, Self::Error> {
-        let Some(attribute) = node.attrs.iter().find(|&attr| attr.path().is_ident("problem"))
+        let mut variant = Variant::new(node);
+
+        let Some(attribute) =
+            variant.node.attrs.iter().find(|&attr| attr.path().is_ident("problem"))
         else {
-            return Err(syn::Error::new(node.ident.span(), "missing `problem` attribute"));
+            return Ok(variant);
         };
 
         let mut state = ParserState::default();
@@ -35,26 +44,30 @@ impl TryFrom<syn::Variant> for Variant {
             Ok(())
         })?;
 
-        let status = state
-            .status
-            .ok_or_else(|| syn::Error::new(node.ident.span(), "missing `status` field"))?;
-
         // Validate the u16 -> StatusCode conversion to ensure it won't fail at runtime.
-        if let Err(_) = StatusCode::from_u16(status) {
-            return Err(syn::Error::new(node.ident.span(), "invalid `status`"));
+        if let Some(status) = &state.status {
+            if !validate_status(&status) {
+                return Err(syn::Error::new(variant.node.ident.span(), "invalid `status`"));
+            }
         }
+        variant.status = state.status;
 
         let title = match state.title {
-            Some(Some(title)) => quote! { Some(::std::borrow::Cow::Borrowed(#title)) },
-            Some(None) => quote! { None },
-            None => {
-                let ident = &node.ident;
-                quote! { Some(::std::borrow::Cow::Borrowed(stringify!(#ident))) }
-            }
+            Some(Some(title)) => Some(title.into_token_stream()),
+            Some(None) => None,
+            None => Some(variant.node.ident.to_token_stream()),
         };
+        variant.title = title;
 
-        Ok(Variant { original: node, status, title })
+        Ok(variant)
     }
+}
+
+fn validate_status(status: &LitInt) -> bool {
+    let Ok(status) = status.base10_parse() else {
+        return false;
+    };
+    StatusCode::from_u16(status).is_ok()
 }
 
 mod kw {
@@ -65,14 +78,14 @@ mod kw {
 
 #[derive(Default)]
 struct ParserState {
-    status: Option<u16>,
+    status: Option<LitInt>,
     title: Option<Option<LitStr>>,
 }
 
 fn parse(state: &mut ParserState, input: &mut ParseStream) -> Result<(), syn::Error> {
     let lookahead = input.lookahead1();
     if lookahead.peek(kw::status) {
-        let status = parse_status(input)?;
+        let status = parse_status(state, input)?;
         state.status = Some(status);
     } else if lookahead.peek(kw::title) {
         let title = parse_title(state, input)?;
@@ -86,11 +99,16 @@ fn parse(state: &mut ParserState, input: &mut ParseStream) -> Result<(), syn::Er
     Ok(())
 }
 
-fn parse_status(input: &mut ParseStream) -> Result<u16, syn::Error> {
-    input.parse::<kw::status>()?;
+fn parse_status(state: &ParserState, input: &mut ParseStream) -> Result<LitInt, syn::Error> {
+    let keyword = input.parse::<kw::status>()?;
     input.parse::<Token![=]>()?;
     let status: LitInt = input.parse()?;
-    status.base10_parse()
+
+    if state.status.is_some() {
+        return Err(syn::Error::new_spanned(keyword, "duplicate `status` field"));
+    }
+
+    Ok(status)
 }
 
 fn parse_title(state: &ParserState, input: &mut ParseStream) -> Result<LitStr, syn::Error> {
@@ -121,7 +139,7 @@ fn parse_no_title(state: &ParserState, input: &mut ParseStream) -> Result<(), sy
 }
 
 /// Return pattern to deconstruct enum variant and ignore any fields.
-fn variant_pattern(enum_ident: &syn::Ident, variant: &syn::Variant) -> proc_macro2::TokenStream {
+fn variant_pattern(enum_ident: &syn::Ident, variant: &syn::Variant) -> TokenStream {
     let variant_ident = &variant.ident;
     match &variant.fields {
         syn::Fields::Named(_) => quote! {
@@ -136,8 +154,26 @@ fn variant_pattern(enum_ident: &syn::Ident, variant: &syn::Variant) -> proc_macr
     }
 }
 
+/// Return `TokenStream` that optionally converts the integer literal to
+/// `StatusCode`.
+fn option_status(value: Option<&LitInt>) -> TokenStream {
+    value
+        .map(|value| {
+            // SAFETY: This u16 -> http::StatusCode conversion is pre-validated.
+            quote!(Some(::http::StatusCode::from_u16(#value).unwrap()))
+        })
+        .unwrap_or_else(|| quote!(None))
+}
+
+/// Return `TokenStream` that optionally wraps the inner value in a `Cow`.
+fn option_cow(value: Option<impl ToTokens>) -> TokenStream {
+    value
+        .map(|value| quote!(Some(::std::borrow::Cow::Borrowed(#value))))
+        .unwrap_or_else(|| quote!(None))
+}
+
 #[proc_macro_derive(Problem, attributes(problem))]
-pub fn derive_problem(input: TokenStream) -> TokenStream {
+pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     let input = parse_macro_input!(input as ItemEnum);
     let ident = &input.ident;
     let generics = &input.generics;
@@ -151,14 +187,10 @@ pub fn derive_problem(input: TokenStream) -> TokenStream {
     let (status_arms, title_arms): (Vec<_>, Vec<_>) = variants
         .iter()
         .map(|variant| {
-            let status = variant.status;
-            let title = &variant.title;
-            let variant_pattern = variant_pattern(ident, &variant.original);
-            (
-                // SAFETY: This u16 -> http::StatusCode conversion is pre-validated.
-                quote! { #variant_pattern => ::http::StatusCode::from_u16(#status).unwrap() },
-                quote! { #variant_pattern => #title },
-            )
+            let status = option_status(variant.status.as_ref());
+            let title = option_cow(variant.title.as_ref());
+            let variant_pattern = variant_pattern(ident, &variant.node);
+            (quote! { #variant_pattern => #status }, quote! { #variant_pattern => #title })
         })
         .unzip();
 
@@ -172,7 +204,7 @@ pub fn derive_problem(input: TokenStream) -> TokenStream {
                     #(#title_arms),*
                 };
                 ::problemo::Problem {
-                    status: Some(status),
+                    status,
                     title,
                     ..Default::default()
                 }

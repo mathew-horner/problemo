@@ -1,3 +1,4 @@
+#![expect(unused)]
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -13,7 +14,6 @@ use uuid::Uuid;
 
 #[derive(Problem)]
 enum Error<'a> {
-    #[problem(status = 400, title = "Transaction Failed")]
     Transaction { account_id: Cow<'a, str>, transaction_id: Uuid, details: TransactionDetails },
 }
 
