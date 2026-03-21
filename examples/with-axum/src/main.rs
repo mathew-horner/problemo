@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 #[derive(Problem)]
 enum Error<'a> {
-    #[problem(status = 400)]
+    #[problem(status = 400, title = "Transaction Failed")]
     Transaction { account_id: Cow<'a, str>, transaction_id: Uuid, details: TransactionDetails },
 }
 
