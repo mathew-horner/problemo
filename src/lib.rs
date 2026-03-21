@@ -3,6 +3,8 @@ use std::borrow::Cow;
 use http::StatusCode;
 use serde::{Serialize, Serializer};
 
+mod frameworks;
+
 #[derive(Default, Serialize)]
 pub struct ProblemDetails<E = ()> {
     /// The "type" member is a JSON string containing a URI reference that
@@ -121,9 +123,32 @@ fn serialize_status<S: Serializer>(
 
 #[cfg(test)]
 mod test {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
+
+    /// `ProblemDetails` you can use for tests.
+    pub const PROBLEM_DETAILS: ProblemDetails = ProblemDetails {
+        type_: Some(Cow::Borrowed("https://example.com/problems/insufficient-funds")),
+        status: Some(StatusCode::BAD_REQUEST),
+        title: Some(Cow::Borrowed("Insufficient Funds")),
+        detail: Some(Cow::Borrowed(
+            "You requested to withdraw $2 from your account which only has $1",
+        )),
+        instance: Some(Cow::Borrowed("https://example.com/accounts/1234/transactions/a1b2c3d4")),
+        extensions: (),
+    };
+
+    /// JSON representation of `PROBLEM_DETAILS` you can use for tests.
+    pub fn problem_details_json() -> Value {
+        json!({
+            "type": "https://example.com/problems/insufficient-funds",
+            "status": 400,
+            "title": "Insufficient Funds",
+            "detail": "You requested to withdraw $2 from your account which only has $1",
+            "instance": "https://example.com/accounts/1234/transactions/a1b2c3d4",
+        })
+    }
 
     mod serialization {
         use super::*;
@@ -139,11 +164,11 @@ mod test {
                 extensions: (),
             };
             let json = serde_json::to_value(problem).unwrap();
-            assert_eq!(json, serde_json::Value::Object(Default::default()));
+            assert_eq!(json, Value::Object(Default::default()));
         }
 
         #[test]
-        fn full() {
+        fn full_with_extensions() {
             #[derive(Serialize)]
             struct Transaction {
                 account_balance: u32,
@@ -151,33 +176,14 @@ mod test {
             }
 
             let withdrawal = Transaction { account_balance: 1, delta: -2 };
-
-            let problem = ProblemDetails {
-                type_: Some(Cow::Borrowed("https://example.com/problems/insufficient-funds")),
-                status: Some(StatusCode::BAD_REQUEST),
-                title: Some(Cow::Borrowed("Insufficient Funds")),
-                detail: Some(Cow::Borrowed(
-                    "You requested to withdraw $2 from your account which only has $1",
-                )),
-                instance: Some(Cow::Borrowed(
-                    "https://example.com/accounts/1234/transactions/a1b2c3d4",
-                )),
-                extensions: withdrawal,
-            };
+            let problem = PROBLEM_DETAILS.with_extensions(withdrawal);
 
             let json = serde_json::to_value(problem).unwrap();
-            let expected = json!({
-                "type": "https://example.com/problems/insufficient-funds",
-                "status": 400,
-                "title": "Insufficient Funds",
-                "detail": "You requested to withdraw $2 from your account which only has $1",
-                "instance": "https://example.com/accounts/1234/transactions/a1b2c3d4",
-                "account_balance": 1,
-                "delta": -2,
-            });
+            let mut expected = problem_details_json();
+            expected["account_balance"] = Value::Number(1.into());
+            expected["delta"] = Value::Number((-2).into());
 
             assert_eq!(json, expected);
         }
     }
 }
-
