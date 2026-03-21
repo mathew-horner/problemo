@@ -1,10 +1,9 @@
 extern crate proc_macro;
 
-use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{ItemEnum, parse_macro_input};
 
-use crate::codegen::{option_status, variant_pattern, variant_pattern_ignore_all};
+use crate::codegen::variant_pattern_ignore_all;
 use crate::variant::Variant;
 
 mod codegen;
@@ -13,7 +12,7 @@ mod variant;
 #[proc_macro_derive(Problem, attributes(problem))]
 pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     let input = parse_macro_input!(input as ItemEnum);
-    let ident = &input.ident;
+    let enum_ident = &input.ident;
     let generics = &input.generics;
 
     let variants =
@@ -28,35 +27,31 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
     let mut detail_arms = Vec::new();
     let mut instance_arms = Vec::new();
 
-    fn fstring(value: &syn::LitStr) -> TokenStream {
-        quote! {{
-            let mut fstring = format!(#value);
-            for (key, value) in ::problemo::globals() {
-                fstring = fstring.replace(&format!("{{{key}}}"), value);
-            }
-            Some(std::borrow::Cow::Owned(fstring))
-        }}
-    }
-
     for variant in variants {
-        let variant_pattern_ignore_all = variant_pattern_ignore_all(ident, &variant.node);
-        let variant_pattern = variant_pattern(ident, &variant);
-        let status = option_status(variant.status.as_ref());
-        let type_ = codegen::option(variant.type_.as_ref(), fstring);
-        let title = codegen::option(variant.title.as_ref(), fstring);
-        let detail = codegen::option(variant.detail.as_ref(), fstring);
-        let instance = codegen::option(variant.instance.as_ref(), fstring);
+        let variant_pattern_ignore_all = variant_pattern_ignore_all(enum_ident, &variant.node);
+        let none_arm = || quote!(#variant_pattern_ignore_all => None);
+        let fstring_arm = |fstring: Option<&syn::LitStr>| {
+            fstring
+                .map(|fstring| codegen::fstring_arm(fstring, enum_ident, &variant))
+                .unwrap_or_else(none_arm)
+        };
 
-        type_arms.push(quote!(#variant_pattern => #type_));
-        status_arms.push(quote!(#variant_pattern_ignore_all => #status));
-        title_arms.push(quote!(#variant_pattern => #title));
-        detail_arms.push(quote!(#variant_pattern => #detail));
-        instance_arms.push(quote!(#variant_pattern => #instance));
+        let status_arm = variant
+            .status
+            .as_ref()
+            .map(|status| quote!(#variant_pattern_ignore_all => Some(::http::StatusCode::from_u16(#status).unwrap())))
+            .unwrap_or_else(none_arm);
+
+        status_arms.push(status_arm);
+        type_arms.push(fstring_arm(variant.type_.as_ref()));
+        title_arms.push(fstring_arm(variant.title.as_ref()));
+        detail_arms.push(fstring_arm(variant.detail.as_ref()));
+        instance_arms.push(fstring_arm(variant.instance.as_ref()));
     }
 
     let output = quote! {
-        impl #generics From<#ident #generics> for ::problemo::Problem {
-            fn from(custom: #ident) -> Self {
+        impl #generics From<#enum_ident #generics> for ::problemo::Problem {
+            fn from(custom: #enum_ident) -> Self {
                 let type_ = match &custom {
                     #(#type_arms),*
                 };

@@ -1,10 +1,9 @@
 use proc_macro2::TokenStream;
-use quote::{ToTokens, quote};
-use syn::LitInt;
+use quote::quote;
 
 use crate::Variant;
 
-/// Return pattern to deconstruct enum variant and ignore any fields.
+/// Pattern to deconstruct enum variant and ignore any fields.
 pub(crate) fn variant_pattern_ignore_all(
     enum_ident: &syn::Ident,
     variant: &syn::Variant,
@@ -23,8 +22,8 @@ pub(crate) fn variant_pattern_ignore_all(
     }
 }
 
-/// Return pattern to deconstruct enum variant with the required fields.
-pub(crate) fn variant_pattern(enum_ident: &syn::Ident, variant: &Variant) -> TokenStream {
+/// Pattern to deconstruct enum variant with all fields.
+fn variant_pattern(enum_ident: &syn::Ident, variant: &Variant) -> TokenStream {
     let variant_ident = &variant.node.ident;
     match &variant.node.fields {
         syn::Fields::Named(named) => {
@@ -32,26 +31,48 @@ pub(crate) fn variant_pattern(enum_ident: &syn::Ident, variant: &Variant) -> Tok
                 named.named.iter().filter_map(|field| field.ident.clone()).collect();
             quote!(#enum_ident::#variant_ident { #(#fields),* })
         }
-        syn::Fields::Unnamed(_) => unimplemented!(),
+        syn::Fields::Unnamed(unnamed) => {
+            let fields: Vec<_> =
+                unnamed.unnamed.iter().enumerate().map(|(idx, _)| tuple_field_ident(idx)).collect();
+            quote!(#enum_ident::#variant_ident(#(#fields),*))
+        }
         syn::Fields::Unit => quote! {
             #enum_ident::#variant_ident
         },
     }
 }
 
-/// Return `TokenStream` that optionally converts the integer literal to
-/// `StatusCode`.
-pub(crate) fn option_status(value: Option<&LitInt>) -> TokenStream {
-    option(value, |value| {
-        // SAFETY: This u16 -> http::StatusCode conversion is pre-validated.
-        quote!(Some(::http::StatusCode::from_u16(#value).unwrap()))
+/// Match arm for the format string fields: type, title, detail, instance.
+pub(crate) fn fstring_arm(
+    lit: &syn::LitStr,
+    enum_ident: &syn::Ident,
+    variant: &Variant,
+) -> TokenStream {
+    let pattern = variant_pattern(enum_ident, &variant);
+    let format = match &variant.node.fields {
+        syn::Fields::Named(_) | syn::Fields::Unit => quote!(format!(#lit)),
+        syn::Fields::Unnamed(fields) => {
+            let fstring = lit.value();
+            let used_fields: Vec<_> = (0..fields.unnamed.len())
+                .into_iter()
+                .filter(|idx| fstring.contains(&format!("{{{idx}}}")))
+                .map(tuple_field_ident)
+                .collect();
+
+            quote!(format!(#lit, #(#used_fields),*))
+        }
+    };
+
+    quote!(#pattern => {
+        let mut fstring = #format;
+        for (key, value) in ::problemo::globals() {
+            fstring = fstring.replace(&format!("{{{key}}}"), value);
+        }
+        Some(std::borrow::Cow::Owned(fstring))
     })
 }
 
-/// Return `TokenStream` that tokenizes the given `Option`.
-pub(crate) fn option<T: ToTokens>(
-    value: Option<T>,
-    f: impl FnOnce(T) -> TokenStream,
-) -> TokenStream {
-    value.map(|value| f(value)).unwrap_or_else(|| quote!(None))
+/// Generate name for a tuple field at the given index.
+fn tuple_field_ident(idx: usize) -> syn::Ident {
+    syn::Ident::new(&format!("v{idx}"), proc_macro2::Span::call_site())
 }

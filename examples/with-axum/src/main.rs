@@ -17,6 +17,15 @@ use uuid::Uuid;
 
 #[derive(Problem)]
 enum Error<'a> {
+    /// The requested account does not exist.
+    #[problem(
+        type_ = "NO_ACCOUNT",
+        status = 404,
+        title = "Account Not Found",
+        detail = "account with id {0} does not exist"
+    )]
+    NoAccount(Cow<'a, str>),
+
     /// The requested transaction failed.
     #[problem(
         type_ = "TRANSACTION",
@@ -66,9 +75,9 @@ async fn endpoint(
 ) -> Result<NoContent, Problem> {
     let mut account_balances = state.account_balances.lock().unwrap();
 
-    // For the purposes of this example, initialize new accounts with a balance of 0
-    // on the first request.
-    let mut balance = account_balances.entry(account_id.clone()).or_default();
+    let Some(mut balance) = account_balances.get_mut(&account_id) else {
+        return Err(Error::NoAccount(Cow::Owned(account_id)).into());
+    };
 
     transact(&mut balance, &account_id, tx)?;
     Ok(NoContent)
@@ -101,9 +110,12 @@ fn transact<'a>(
 async fn main() {
     problemo::register_global("BASE_URL", "http://localhost:3000");
 
+    let mut state = AppState::default();
+    state.account_balances.lock().unwrap().insert("abc".to_owned(), 10);
+
     let app = Router::new()
         .route("/accounts/{account_id}/transactions", post(endpoint))
-        .with_state(AppState::default());
+        .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
