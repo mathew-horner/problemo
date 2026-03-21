@@ -1,4 +1,4 @@
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
 
 use crate::Variant;
@@ -43,7 +43,7 @@ fn variant_pattern(enum_ident: &syn::Ident, variant: &Variant) -> TokenStream {
 }
 
 /// Match arm for the format string fields: type, title, detail, instance.
-pub(crate) fn fstring_arm(
+pub(crate) fn format_string_arm(
     lit: &syn::LitStr,
     enum_ident: &syn::Ident,
     variant: &Variant,
@@ -52,10 +52,10 @@ pub(crate) fn fstring_arm(
     let format = match &variant.node.fields {
         syn::Fields::Named(_) | syn::Fields::Unit => quote!(format!(#lit)),
         syn::Fields::Unnamed(fields) => {
-            let fstring = lit.value();
+            let format_string = lit.value();
             let used_fields: Vec<_> = (0..fields.unnamed.len())
                 .into_iter()
-                .filter(|&idx| fstring_uses(&fstring, idx))
+                .filter(|&idx| format_string_uses(&format_string, idx))
                 .map(tuple_field_ident)
                 .collect();
 
@@ -64,20 +64,20 @@ pub(crate) fn fstring_arm(
     };
 
     quote!(#pattern => {
-        let mut fstring = #format;
+        let mut format_string = #format;
         for (key, value) in ::problemo::globals() {
-            fstring = fstring.replace(&format!("{{{key}}}"), value);
+            format_string = format_string.replace(&format!("{{{key}}}"), value);
         }
-        Some(std::borrow::Cow::Owned(fstring))
+        Some(std::borrow::Cow::Owned(format_string))
     })
 }
 
 /// Generate name for a tuple field at the given index.
 fn tuple_field_ident(idx: usize) -> syn::Ident {
-    syn::Ident::new(&format!("v{idx}"), proc_macro2::Span::call_site())
+    syn::Ident::new(&format!("v{idx}"), Span::call_site())
 }
 
-/// Is the given tuple index used in the fstring?
-fn fstring_uses(fstring: &str, idx: usize) -> bool {
-    fstring.contains(&format!("{{{idx}}}")) || fstring.contains(&format!("{{{idx}:?}}"))
+/// Is the given tuple index used in the format string?
+fn format_string_uses(format_string: &str, idx: usize) -> bool {
+    format_string.contains(&format!("{{{idx}}}")) || format_string.contains(&format!("{{{idx}:?}}"))
 }

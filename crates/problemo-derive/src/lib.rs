@@ -30,9 +30,11 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
     for variant in variants {
         let variant_pattern_ignore_all = variant_pattern_ignore_all(enum_ident, &variant.node);
         let none_arm = || quote!(#variant_pattern_ignore_all => None);
-        let fstring_arm = |fstring: Option<&syn::LitStr>| {
-            fstring
-                .map(|fstring| codegen::fstring_arm(fstring, enum_ident, &variant))
+        let format_string_arm = |format_string: Option<&syn::LitStr>| {
+            format_string
+                .map(|format_string| {
+                    codegen::format_string_arm(format_string, enum_ident, &variant)
+                })
                 .unwrap_or_else(none_arm)
         };
 
@@ -43,10 +45,10 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
             .unwrap_or_else(none_arm);
 
         status_arms.push(status_arm);
-        type_arms.push(fstring_arm(variant.type_.as_ref()));
-        title_arms.push(fstring_arm(variant.title.as_ref()));
-        detail_arms.push(fstring_arm(variant.detail.as_ref()));
-        instance_arms.push(fstring_arm(variant.instance.as_ref()));
+        type_arms.push(format_string_arm(variant.type_.as_ref()));
+        title_arms.push(format_string_arm(variant.title.as_ref()));
+        detail_arms.push(format_string_arm(variant.detail.as_ref()));
+        instance_arms.push(format_string_arm(variant.instance.as_ref()));
     }
 
     let output = quote! {
