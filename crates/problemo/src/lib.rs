@@ -1,4 +1,6 @@
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::{LazyLock, RwLock};
 
 use http::StatusCode;
 use serde::{Serialize, Serializer};
@@ -117,6 +119,30 @@ fn serialize_status<S: Serializer>(
         Some(status) => serializer.serialize_u16(status.as_u16()),
         None => serializer.serialize_none(),
     }
+}
+
+static GLOBALS: LazyLock<RwLock<HashMap<String, String>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+pub fn register_global(name: impl Into<String>, value: impl Into<String>) {
+    GLOBALS.write().unwrap().insert(name.into(), value.into());
+}
+
+pub fn globals() -> Vec<(&'static str, &'static str)> {
+    GLOBALS
+        .read()
+        .unwrap()
+        .iter()
+        .map(|(key, value)| {
+            // SAFETY: We do not provide an interface for removing globals, so if one
+            // exists, it will exist forever and thus we can make the reference 'static.
+            unsafe {
+                let key = std::mem::transmute(key.as_str());
+                let value = std::mem::transmute(value.as_str());
+                (key, value)
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

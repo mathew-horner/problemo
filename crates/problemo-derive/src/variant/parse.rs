@@ -8,6 +8,7 @@ mod kw {
     syn::custom_keyword!(status);
     syn::custom_keyword!(title);
     syn::custom_keyword!(detail);
+    syn::custom_keyword!(instance);
 }
 
 pub(super) fn parse(state: &mut Variant, input: &mut ParseStream) -> Result<(), syn::Error> {
@@ -24,6 +25,9 @@ pub(super) fn parse(state: &mut Variant, input: &mut ParseStream) -> Result<(), 
     } else if lookahead.peek(kw::detail) {
         let detail = parse_detail(state, input)?;
         state.detail = Some(detail);
+    } else if lookahead.peek(kw::instance) {
+        let instance = parse_instance(state, input)?;
+        state.instance = Some(instance);
     } else {
         return Err(lookahead.error());
     }
@@ -76,4 +80,16 @@ fn parse_detail(state: &Variant, input: &mut ParseStream) -> Result<LitStr, syn:
     }
 
     Ok(detail)
+}
+
+fn parse_instance(state: &Variant, input: &mut ParseStream) -> Result<LitStr, syn::Error> {
+    let keyword = input.parse::<kw::instance>()?;
+    input.parse::<Token![=]>()?;
+    let instance: LitStr = input.parse()?;
+
+    if state.instance.is_some() {
+        return Err(syn::Error::new_spanned(keyword, "duplicate `instance` field"));
+    }
+
+    Ok(instance)
 }

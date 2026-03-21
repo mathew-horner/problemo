@@ -25,6 +25,7 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
     let mut status_arms = Vec::new();
     let mut title_arms = Vec::new();
     let mut detail_arms = Vec::new();
+    let mut instance_arms = Vec::new();
 
     for variant in variants {
         let variant_pattern_ignore_all = variant_pattern_ignore_all(ident, &variant.node);
@@ -32,15 +33,32 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
         let status = option_status(variant.status.as_ref());
         let title = option_cow(variant.title.as_ref());
 
-        let detail_variant_pattern = variant_pattern(ident, &variant);
+        let variant_pattern = variant_pattern(ident, &variant);
         let detail = codegen::option(variant.detail.as_ref(), |value| {
-            quote!(Some(std::borrow::Cow::Owned(format!(#value))))
+            quote! {{
+                let mut detail = format!(#value);
+                for (key, value) in ::problemo::globals() {
+                    detail = detail.replace(&format!("{{{key}}}"), value);
+                }
+                Some(std::borrow::Cow::Owned(detail))
+            }}
+        });
+
+        let instance = codegen::option(variant.instance.as_ref(), |value| {
+            quote! {{
+                let mut instance = format!(#value);
+                for (key, value) in ::problemo::globals() {
+                    instance = instance.replace(&format!("{{{key}}}"), value);
+                }
+                Some(std::borrow::Cow::Owned(instance))
+            }}
         });
 
         type_arms.push(quote!(#variant_pattern_ignore_all => #type_));
         status_arms.push(quote!(#variant_pattern_ignore_all => #status));
         title_arms.push(quote!(#variant_pattern_ignore_all => #title));
-        detail_arms.push(quote!(#detail_variant_pattern => #detail));
+        detail_arms.push(quote!(#variant_pattern => #detail));
+        instance_arms.push(quote!(#variant_pattern => #instance));
     }
 
     let output = quote! {
@@ -58,11 +76,15 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
                 let detail = match &custom {
                     #(#detail_arms),*
                 };
+                let instance = match &custom {
+                    #(#instance_arms),*
+                };
                 ::problemo::Problem {
                     type_,
                     status,
                     title,
                     detail,
+                    instance,
                     ..Default::default()
                 }
             }

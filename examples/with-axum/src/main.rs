@@ -22,7 +22,8 @@ enum Error<'a> {
         type_ = "TRANSACTION",
         status = 400,
         title = "Transaction Failed",
-        detail = "{detail}"
+        detail = "{detail}",
+        instance = "{{BASE_URL}}/accounts/{account_id}/transactions/{transaction_id}"
     )]
     Transaction { account_id: Cow<'a, str>, transaction_id: Uuid, detail: TransactionErrorDetails },
 }
@@ -98,6 +99,8 @@ fn transact<'a>(
 
 #[tokio::main]
 async fn main() {
+    problemo::register_global("BASE_URL", "http://localhost:3000");
+
     let app = Router::new()
         .route("/accounts/{account_id}/transactions", post(endpoint))
         .with_state(AppState::default());
