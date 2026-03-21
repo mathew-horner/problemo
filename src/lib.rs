@@ -6,7 +6,7 @@ use serde::{Serialize, Serializer};
 mod frameworks;
 
 #[derive(Default, Serialize)]
-pub struct Problem<E = ()> {
+pub struct Problem {
     /// The "type" member is a JSON string containing a URI reference that
     /// identifies the problem type.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
@@ -35,12 +35,19 @@ pub struct Problem<E = ()> {
     /// Problem type definitions MAY extend the problem details object with
     /// additional members that are specific to that problem type.
     #[serde(flatten)]
-    pub extensions: E,
+    pub extensions: serde_json::Value,
 }
 
-impl<E> Problem<E> {
+impl Problem {
     /// Set the extensions fields.
-    fn with_extensions<T>(self, extensions: T) -> Problem<T> {
+    fn with_extensions<E: Serialize>(self, extensions: E) -> Problem {
+        let Ok(extensions) = serde_json::to_value(extensions) else {
+            return Builder::new()
+                .status(StatusCode::INTERNAL_SERVER_ERROR)
+                .title("Unexpected")
+                .detail("failed to construct error type")
+                .build();
+        };
         Problem {
             type_: self.type_,
             status: self.status,
@@ -53,21 +60,12 @@ impl<E> Problem<E> {
 }
 
 #[derive(Default)]
-pub struct Builder<E = ()>(Problem<E>);
+pub struct Builder(Problem);
 
-impl<E: Default> Builder<E> {
+impl Builder {
     /// Create a new builder.
     pub fn new() -> Self {
         Self::default()
-    }
-}
-
-impl<E> Builder<E> {
-    /// Alternative to [`Builder::new`] when `E` does not implement `Default`.
-    pub fn init(extensions: E) -> Self {
-        let problem = Problem::<()>::default();
-        let problem = problem.with_extensions(extensions);
-        Self(problem)
     }
 
     /// Set the "type" member.
@@ -101,12 +99,12 @@ impl<E> Builder<E> {
     }
 
     /// Set the extensions fields.
-    pub fn extensions<T>(self, extensions: T) -> Builder<T> {
-        Builder(self.0.with_extensions(extensions))
+    pub fn extensions<E: Serialize>(self, extensions: E) -> Self {
+        Self(self.0.with_extensions(extensions))
     }
 
     /// Consume the builder and yield the [`Problem`].
-    pub fn build(self) -> Problem<E> {
+    pub fn build(self) -> Problem {
         self.0
     }
 }
@@ -128,16 +126,20 @@ mod test {
     use super::*;
 
     /// `Problem` you can use for tests.
-    pub const PROBLEM: Problem = Problem {
-        type_: Some(Cow::Borrowed("https://example.com/problems/insufficient-funds")),
-        status: Some(StatusCode::BAD_REQUEST),
-        title: Some(Cow::Borrowed("Insufficient Funds")),
-        detail: Some(Cow::Borrowed(
-            "You requested to withdraw $2 from your account which only has $1",
-        )),
-        instance: Some(Cow::Borrowed("https://example.com/accounts/1234/transactions/a1b2c3d4")),
-        extensions: (),
-    };
+    pub fn problem() -> Problem {
+        Problem {
+            type_: Some(Cow::Borrowed("https://example.com/problems/insufficient-funds")),
+            status: Some(StatusCode::BAD_REQUEST),
+            title: Some(Cow::Borrowed("Insufficient Funds")),
+            detail: Some(Cow::Borrowed(
+                "You requested to withdraw $2 from your account which only has $1",
+            )),
+            instance: Some(Cow::Borrowed(
+                "https://example.com/accounts/1234/transactions/a1b2c3d4",
+            )),
+            extensions: Default::default(),
+        }
+    }
 
     /// JSON representation of `PROBLEM` you can use for tests.
     pub fn problem_json() -> Value {
@@ -155,14 +157,7 @@ mod test {
 
         #[test]
         fn null_fields() {
-            let problem = Problem {
-                type_: None,
-                status: None,
-                title: None,
-                detail: None,
-                instance: None,
-                extensions: (),
-            };
+            let problem = Problem::default();
             let json = serde_json::to_value(problem).unwrap();
             assert_eq!(json, Value::Object(Default::default()));
         }
@@ -176,7 +171,7 @@ mod test {
             }
 
             let withdrawal = Transaction { account_balance: 1, delta: -2 };
-            let problem = PROBLEM.with_extensions(withdrawal);
+            let problem = problem().with_extensions(withdrawal);
 
             let json = serde_json::to_value(problem).unwrap();
             let mut expected = problem_json();
