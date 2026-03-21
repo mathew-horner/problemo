@@ -6,7 +6,7 @@ use serde::{Serialize, Serializer};
 mod frameworks;
 
 #[derive(Default, Serialize)]
-pub struct ProblemDetails<E = ()> {
+pub struct Problem<E = ()> {
     /// The "type" member is a JSON string containing a URI reference that
     /// identifies the problem type.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
@@ -38,10 +38,10 @@ pub struct ProblemDetails<E = ()> {
     pub extensions: E,
 }
 
-impl<E> ProblemDetails<E> {
+impl<E> Problem<E> {
     /// Set the extensions fields.
-    fn with_extensions<T>(self, extensions: T) -> ProblemDetails<T> {
-        ProblemDetails {
+    fn with_extensions<T>(self, extensions: T) -> Problem<T> {
+        Problem {
             type_: self.type_,
             status: self.status,
             title: self.title,
@@ -53,7 +53,7 @@ impl<E> ProblemDetails<E> {
 }
 
 #[derive(Default)]
-pub struct Builder<E = ()>(ProblemDetails<E>);
+pub struct Builder<E = ()>(Problem<E>);
 
 impl<E: Default> Builder<E> {
     /// Create a new builder.
@@ -65,9 +65,9 @@ impl<E: Default> Builder<E> {
 impl<E> Builder<E> {
     /// Alternative to [`Builder::new`] when `E` does not implement `Default`.
     pub fn init(extensions: E) -> Self {
-        let details = ProblemDetails::<()>::default();
-        let details = details.with_extensions(extensions);
-        Self(details)
+        let problem = Problem::<()>::default();
+        let problem = problem.with_extensions(extensions);
+        Self(problem)
     }
 
     /// Set the "type" member.
@@ -105,8 +105,8 @@ impl<E> Builder<E> {
         Builder(self.0.with_extensions(extensions))
     }
 
-    /// Consume the builder and yield the [`ProblemDetails`].
-    pub fn build(self) -> ProblemDetails<E> {
+    /// Consume the builder and yield the [`Problem`].
+    pub fn build(self) -> Problem<E> {
         self.0
     }
 }
@@ -127,8 +127,8 @@ mod test {
 
     use super::*;
 
-    /// `ProblemDetails` you can use for tests.
-    pub const PROBLEM_DETAILS: ProblemDetails = ProblemDetails {
+    /// `Problem` you can use for tests.
+    pub const PROBLEM: Problem = Problem {
         type_: Some(Cow::Borrowed("https://example.com/problems/insufficient-funds")),
         status: Some(StatusCode::BAD_REQUEST),
         title: Some(Cow::Borrowed("Insufficient Funds")),
@@ -139,8 +139,8 @@ mod test {
         extensions: (),
     };
 
-    /// JSON representation of `PROBLEM_DETAILS` you can use for tests.
-    pub fn problem_details_json() -> Value {
+    /// JSON representation of `PROBLEM` you can use for tests.
+    pub fn problem_json() -> Value {
         json!({
             "type": "https://example.com/problems/insufficient-funds",
             "status": 400,
@@ -155,7 +155,7 @@ mod test {
 
         #[test]
         fn null_fields() {
-            let problem = ProblemDetails {
+            let problem = Problem {
                 type_: None,
                 status: None,
                 title: None,
@@ -176,10 +176,10 @@ mod test {
             }
 
             let withdrawal = Transaction { account_balance: 1, delta: -2 };
-            let problem = PROBLEM_DETAILS.with_extensions(withdrawal);
+            let problem = PROBLEM.with_extensions(withdrawal);
 
             let json = serde_json::to_value(problem).unwrap();
-            let mut expected = problem_details_json();
+            let mut expected = problem_json();
             expected["account_balance"] = Value::Number(1.into());
             expected["delta"] = Value::Number((-2).into());
 

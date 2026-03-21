@@ -5,9 +5,9 @@ use axum::body::Body;
 use axum::response::{IntoResponse, Response};
 use http::StatusCode;
 
-use crate::ProblemDetails;
+use crate::Problem;
 
-impl IntoResponse for ProblemDetails {
+impl IntoResponse for Problem {
     fn into_response(self) -> Response<Body> {
         let status = self.status.unwrap_or(StatusCode::OK);
         (status, Json(self)).into_response()
