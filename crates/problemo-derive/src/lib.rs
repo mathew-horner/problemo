@@ -21,19 +21,26 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
             Err(error) => return error.to_compile_error().into(),
         };
 
-    let (status_arms, title_arms): (Vec<_>, Vec<_>) = variants
+    let (type_arms, (status_arms, title_arms)): (Vec<_>, (Vec<_>, Vec<_>)) = variants
         .iter()
         .map(|variant| {
+            let variant_pattern = variant_pattern(ident, &variant.node);
+            let type_ = option_cow(variant.type_.as_ref());
             let status = option_status(variant.status.as_ref());
             let title = option_cow(variant.title.as_ref());
-            let variant_pattern = variant_pattern(ident, &variant.node);
-            (quote! { #variant_pattern => #status }, quote! { #variant_pattern => #title })
+            let type_arm = quote!(#variant_pattern => #type_);
+            let status_arm = quote!(#variant_pattern => #status);
+            let title_arm = quote!(#variant_pattern => #title);
+            (type_arm, (status_arm, title_arm))
         })
         .unzip();
 
     let output = quote! {
         impl #generics From<#ident #generics> for ::problemo::Problem {
             fn from(custom: #ident) -> Self {
+                let type_ = match &custom {
+                    #(#type_arms),*
+                };
                 let status = match &custom {
                     #(#status_arms),*
                 };
@@ -41,6 +48,7 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
                     #(#title_arms),*
                 };
                 ::problemo::Problem {
+                    type_,
                     status,
                     title,
                     ..Default::default()

@@ -1,36 +1,44 @@
 use syn::parse::ParseStream;
 use syn::{LitInt, LitStr, Token};
 
+use super::Variant;
+
 mod kw {
+    syn::custom_keyword!(type_);
     syn::custom_keyword!(status);
     syn::custom_keyword!(title);
-    syn::custom_keyword!(no_title);
 }
 
-#[derive(Default)]
-pub(super) struct ParserState {
-    pub(super) status: Option<LitInt>,
-    pub(super) title: Option<Option<LitStr>>,
-}
-
-pub(super) fn parse(state: &mut ParserState, input: &mut ParseStream) -> Result<(), syn::Error> {
+pub(super) fn parse(state: &mut Variant, input: &mut ParseStream) -> Result<(), syn::Error> {
     let lookahead = input.lookahead1();
-    if lookahead.peek(kw::status) {
+    if lookahead.peek(kw::type_) {
+        let type_ = parse_type(state, input)?;
+        state.type_ = Some(type_);
+    } else if lookahead.peek(kw::status) {
         let status = parse_status(state, input)?;
         state.status = Some(status);
     } else if lookahead.peek(kw::title) {
         let title = parse_title(state, input)?;
-        state.title = Some(Some(title));
-    } else if lookahead.peek(kw::no_title) {
-        parse_no_title(state, input)?;
-        state.title = Some(None);
+        state.title = Some(title);
     } else {
         return Err(lookahead.error());
     }
     Ok(())
 }
 
-fn parse_status(state: &ParserState, input: &mut ParseStream) -> Result<LitInt, syn::Error> {
+fn parse_type(state: &Variant, input: &mut ParseStream) -> Result<LitStr, syn::Error> {
+    let keyword = input.parse::<kw::type_>()?;
+    input.parse::<Token![=]>()?;
+    let type_: LitStr = input.parse()?;
+
+    if state.type_.is_some() {
+        return Err(syn::Error::new_spanned(keyword, "duplicate `type_` field"));
+    }
+
+    Ok(type_)
+}
+
+fn parse_status(state: &Variant, input: &mut ParseStream) -> Result<LitInt, syn::Error> {
     let keyword = input.parse::<kw::status>()?;
     input.parse::<Token![=]>()?;
     let status: LitInt = input.parse()?;
@@ -42,29 +50,14 @@ fn parse_status(state: &ParserState, input: &mut ParseStream) -> Result<LitInt, 
     Ok(status)
 }
 
-fn parse_title(state: &ParserState, input: &mut ParseStream) -> Result<LitStr, syn::Error> {
+fn parse_title(state: &Variant, input: &mut ParseStream) -> Result<LitStr, syn::Error> {
     let keyword = input.parse::<kw::title>()?;
     input.parse::<Token![=]>()?;
     let title: LitStr = input.parse()?;
 
-    match &state.title {
-        Some(Some(_)) => {
-            return Err(syn::Error::new_spanned(keyword, "duplicate `title` field"));
-        }
-        Some(None) => {
-            return Err(syn::Error::new_spanned(keyword, "`no_title` already specified"));
-        }
-        _ => {}
-    };
+    if state.title.is_some() {
+        return Err(syn::Error::new_spanned(keyword, "duplicate `title` field"));
+    }
 
     Ok(title)
-}
-
-fn parse_no_title(state: &ParserState, input: &mut ParseStream) -> Result<(), syn::Error> {
-    let keyword = input.parse::<kw::no_title>()?;
-    match &state.title {
-        Some(Some(_)) => Err(syn::Error::new_spanned(keyword, "`title` already specified")),
-        Some(None) => Err(syn::Error::new_spanned(keyword, "duplicate `no_title` field")),
-        _ => Ok(()),
-    }
 }

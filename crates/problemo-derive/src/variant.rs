@@ -1,22 +1,21 @@
-use proc_macro2::TokenStream;
-use quote::ToTokens;
 use syn::parse::ParseStream;
-use syn::{LitInt, Token};
+use syn::{LitInt, LitStr, Token};
 
-use self::parse::{ParserState, parse};
+use self::parse::parse;
 
 mod parse;
 mod validate;
 
 pub(crate) struct Variant {
     pub(crate) node: syn::Variant,
+    pub(crate) type_: Option<LitStr>,
     pub(crate) status: Option<LitInt>,
-    pub(crate) title: Option<TokenStream>,
+    pub(crate) title: Option<LitStr>,
 }
 
 impl Variant {
     fn new(node: syn::Variant) -> Self {
-        Self { node, status: None, title: None }
+        Self { node, type_: None, status: None, title: None }
     }
 }
 
@@ -27,16 +26,14 @@ impl TryFrom<syn::Variant> for Variant {
         let mut variant = Variant::new(node);
 
         let Some(attribute) =
-            variant.node.attrs.iter().find(|&attr| attr.path().is_ident("problem"))
+            variant.node.attrs.iter().find(|&attr| attr.path().is_ident("problem")).cloned()
         else {
             return Ok(variant);
         };
 
-        let mut state = ParserState::default();
-
         attribute.parse_args_with(|mut input: ParseStream| {
             while !input.is_empty() {
-                parse(&mut state, &mut input)?;
+                parse(&mut variant, &mut input)?;
                 if input.peek(Token![,]) {
                     input.parse::<Token![,]>()?;
                 } else {
@@ -45,12 +42,6 @@ impl TryFrom<syn::Variant> for Variant {
             }
             Ok(())
         })?;
-
-        variant.status = state.status;
-        variant.title = match state.title {
-            Some(Some(title)) => Some(title.into_token_stream()),
-            _ => None,
-        };
 
         variant.validate()?;
         Ok(variant)
