@@ -54,8 +54,7 @@ impl TryFrom<syn::Variant> for Variant {
 
         let title = match state.title {
             Some(Some(title)) => Some(title.into_token_stream()),
-            Some(None) => None,
-            None => Some(variant.node.ident.to_token_stream()),
+            _ => None,
         };
         variant.title = title;
 
