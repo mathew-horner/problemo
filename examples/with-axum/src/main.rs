@@ -4,11 +4,11 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 use axum::extract::{Path, State};
 use axum::response::NoContent;
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use problemo::Problem;
 use problemo_derive::Problem;
@@ -19,16 +19,25 @@ use uuid::Uuid;
 enum Error<'a> {
     /// The requested account does not exist.
     #[problem(
-        type_ = "NO_ACCOUNT",
+        type_ = "{{BASE_URL}}/problems/bad-account-id",
         status = 404,
         title = "Account Not Found",
         detail = "account with id {0} does not exist"
     )]
     NoAccount(Cow<'a, str>),
 
+    /// The requested transaction does not exist.
+    #[problem(
+        type_ = "{{BASE_URL}}/problems/bad-transaction-id",
+        status = 404,
+        title = "Transaction Not Found",
+        detail = "transaction with id {0} does not exist"
+    )]
+    NoTransaction(Uuid),
+
     /// The requested transaction failed.
     #[problem(
-        type_ = "TRANSACTION",
+        type_ = "{{BASE_URL}}/problems/transaction-failure",
         status = 400,
         title = "Transaction Failed",
         detail = "{detail}",
@@ -62,48 +71,98 @@ struct TransactionRequest {
     delta: i32,
 }
 
-#[derive(Clone, Default)]
-struct AppState {
-    /// Map of account ID -> current balance.
-    account_balances: Arc<Mutex<HashMap<String, u32>>>,
+#[derive(Clone, Serialize)]
+struct Transaction {
+    /// Id of the transaction.
+    id: Uuid,
+    /// The amount of dollars withdrawn (negative `delta`) or deposited
+    /// (positive `delta`).
+    delta: i32,
+    /// Account balance before the transaction.
+    previous_balance: u32,
+    /// Account balance after the transaction.
+    balance: u32,
+    /// Did the transaction succeed?
+    success: bool,
 }
 
-async fn endpoint(
+struct Account {
+    balance: u32,
+    transactions: Vec<Transaction>,
+}
+
+#[derive(Clone, Default)]
+struct AppState {
+    /// Map of account ID -> account.
+    accounts: Arc<RwLock<HashMap<String, Account>>>,
+}
+
+async fn post_transaction(
     State(state): State<AppState>,
     Path(account_id): Path<String>,
     Json(tx): Json<TransactionRequest>,
 ) -> Result<NoContent, Problem> {
-    let mut account_balances = state.account_balances.lock().unwrap();
+    let mut accounts = state.accounts.write().unwrap();
+    let mut account = accounts
+        .get_mut(&account_id)
+        .ok_or_else(|| Error::NoAccount(Cow::Borrowed(&account_id)))?;
 
-    let Some(mut balance) = account_balances.get_mut(&account_id) else {
-        return Err(Error::NoAccount(Cow::Owned(account_id)).into());
+    let transaction_id = Uuid::new_v4();
+    let previous_balance = account.balance;
+    let result = 'tx: {
+        let new_balance = account.balance as i32 + tx.delta;
+        if new_balance < 0 {
+            break 'tx Err(Error::Transaction {
+                account_id: Cow::Borrowed(&account_id),
+                transaction_id,
+                detail: TransactionErrorDetails {
+                    account_balance: account.balance,
+                    delta: tx.delta,
+                },
+            });
+        }
+        account.balance = new_balance as u32;
+        Ok(())
     };
 
-    transact(&mut balance, &account_id, tx)?;
-    Ok(NoContent)
+    account.transactions.push(Transaction {
+        id: transaction_id,
+        delta: tx.delta,
+        previous_balance,
+        balance: account.balance,
+        success: result.is_ok(),
+    });
+
+    result.map(|_| NoContent).map_err(Problem::from)
 }
 
-/// Helper function that returns our custom `Error` type. The endpoint body
-/// converts that to `Problem` and returns it instead since it is the type that
-/// implements Axum's `IntoResponse` trait.
-fn transact<'a>(
-    balance: &mut u32,
-    account_id: &'a str,
-    tx: TransactionRequest,
-) -> Result<(), Error<'a>> {
-    let transaction_id = Uuid::new_v4();
-    let new_balance = *balance as i32 + tx.delta;
+async fn get_transaction(
+    State(state): State<AppState>,
+    Path((account_id, transaction_id)): Path<(String, Uuid)>,
+) -> Result<Json<Transaction>, Problem> {
+    let accounts = state.accounts.read().unwrap();
+    let account =
+        accounts.get(&account_id).ok_or_else(|| Error::NoAccount(Cow::Owned(account_id)))?;
 
-    if new_balance < 0 {
-        return Err(Error::Transaction {
-            account_id: account_id.into(),
-            transaction_id,
-            detail: TransactionErrorDetails { account_balance: *balance, delta: tx.delta },
-        });
-    }
+    let tx = account
+        .transactions
+        .iter()
+        .find(|tx| tx.id == transaction_id)
+        .cloned()
+        .ok_or_else(|| Error::NoTransaction(transaction_id))?;
 
-    *balance = new_balance as u32;
-    Ok(())
+    Ok(Json(tx))
+}
+
+async fn list_transactions(
+    State(state): State<AppState>,
+    Path(account_id): Path<String>,
+) -> Result<Json<Vec<Transaction>>, Problem> {
+    let accounts = state.accounts.read().unwrap();
+    let account =
+        accounts.get(&account_id).ok_or_else(|| Error::NoAccount(Cow::Owned(account_id)))?;
+
+    Ok(Json(account.transactions.clone()))
 }
 
 #[tokio::main]
@@ -111,10 +170,16 @@ async fn main() {
     problemo::register_global("BASE_URL", "http://localhost:3000");
 
     let mut state = AppState::default();
-    state.account_balances.lock().unwrap().insert("abc".to_owned(), 10);
+    state
+        .accounts
+        .write()
+        .unwrap()
+        .insert("abc".to_owned(), Account { balance: 10, transactions: Vec::new() });
 
     let app = Router::new()
-        .route("/accounts/{account_id}/transactions", post(endpoint))
+        .route("/accounts/{account_id}/transactions", post(post_transaction))
+        .route("/accounts/{account_id}/transactions/{transaction_id}", get(get_transaction))
+        .route("/accounts/{account_id}/transactions", get(list_transactions))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
