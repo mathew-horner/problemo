@@ -1,3 +1,5 @@
+//! Example of how to derive `Problem` in an Axum app.
+
 #![expect(unused)]
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -14,41 +16,54 @@ use uuid::Uuid;
 
 #[derive(Problem)]
 enum Error<'a> {
+    /// The requested transaction failed.
     #[problem(status = 400)]
     Transaction { account_id: Cow<'a, str>, transaction_id: Uuid, details: TransactionDetails },
 }
 
 #[derive(Serialize)]
 struct TransactionDetails {
+    /// The account balance at the time of the transaction.
     account_balance: u32,
+    /// The requested transaction delta.
     delta: i32,
 }
 
 #[derive(Deserialize)]
-struct Transaction {
+struct TransactionRequest {
+    /// The amount of dollars to withdraw (negative `delta`) or deposit
+    /// (positive `delta`).
     delta: i32,
 }
 
 #[derive(Clone, Default)]
 struct AppState {
+    /// Map of account ID -> current balance.
     account_balances: Arc<Mutex<HashMap<String, u32>>>,
 }
 
 async fn endpoint(
     State(state): State<AppState>,
     Path(account_id): Path<String>,
-    Json(tx): Json<Transaction>,
+    Json(tx): Json<TransactionRequest>,
 ) -> Result<NoContent, Problem> {
     let mut account_balances = state.account_balances.lock().unwrap();
+
+    // For the purposes of this example, initialize new accounts with a balance of 0
+    // on the first request.
     let mut balance = account_balances.entry(account_id.clone()).or_default();
-    transaction(&mut balance, &account_id, tx)?;
+
+    transact(&mut balance, &account_id, tx)?;
     Ok(NoContent)
 }
 
-fn transaction<'a>(
+/// Helper function that returns our custom `Error` type. The endpoint body
+/// converts that to `Problem` and returns it instead since it is the type that
+/// implements Axum's `IntoResponse` trait.
+fn transact<'a>(
     balance: &mut u32,
     account_id: &'a str,
-    tx: Transaction,
+    tx: TransactionRequest,
 ) -> Result<(), Error<'a>> {
     let transaction_id = Uuid::new_v4();
     let new_balance = *balance as i32 + tx.delta;
