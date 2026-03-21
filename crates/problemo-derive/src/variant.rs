@@ -4,8 +4,10 @@ use syn::{LitInt, LitStr, Token};
 
 use crate::enum_attribute::EnumAttribute;
 
+use self::extensions::Extensions;
 use self::parse::parse;
 
+mod extensions;
 mod parse;
 mod validate;
 
@@ -16,11 +18,20 @@ pub(crate) struct Variant {
     pub(crate) title: Option<LitStr>,
     pub(crate) detail: Option<LitStr>,
     pub(crate) instance: Option<LitStr>,
+    pub(crate) extensions: Option<Extensions>,
 }
 
 impl Variant {
     fn new(node: syn::Variant) -> Self {
-        Self { node, type_: None, status: None, title: None, detail: None, instance: None }
+        Self {
+            node,
+            type_: None,
+            status: None,
+            title: None,
+            detail: None,
+            instance: None,
+            extensions: None,
+        }
     }
 
     pub(crate) fn try_from_syn(

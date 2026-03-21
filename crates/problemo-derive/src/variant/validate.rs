@@ -12,6 +12,20 @@ impl Variant {
             }
         }
 
+        // We can only provide "simple" extensions for named struct variants,
+        // since we need field names to map onto the produced JSON.
+        if let Some(extensions) = &self.extensions {
+            match self.node.fields {
+                syn::Fields::Named(_) => {}
+                _ => {
+                    return Err(syn::Error::new_spanned(
+                        extensions.node,
+                        "only named struct variants can provide `extensions` in this format",
+                    ));
+                }
+            }
+        }
+
         Ok(())
     }
 }

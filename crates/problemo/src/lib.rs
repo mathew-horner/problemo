@@ -5,6 +5,8 @@ use std::sync::{LazyLock, RwLock};
 use http::StatusCode;
 use serde::{Serialize, Serializer};
 
+pub use serde_json;
+
 mod frameworks;
 
 #[derive(Serialize)]

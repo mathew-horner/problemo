@@ -2,13 +2,15 @@ use syn::parse::ParseStream;
 use syn::{LitInt, LitStr, Token};
 
 use super::Variant;
+use super::extensions::Extensions;
 
-mod kw {
+pub(super) mod kw {
     syn::custom_keyword!(type_);
     syn::custom_keyword!(status);
     syn::custom_keyword!(title);
     syn::custom_keyword!(detail);
     syn::custom_keyword!(instance);
+    syn::custom_keyword!(extensions);
 }
 
 pub(super) fn parse(state: &mut Variant, input: &mut ParseStream) -> Result<(), syn::Error> {
@@ -28,6 +30,9 @@ pub(super) fn parse(state: &mut Variant, input: &mut ParseStream) -> Result<(), 
     } else if lookahead.peek(kw::instance) {
         let instance = parse_instance(state, input)?;
         state.instance = Some(instance);
+    } else if lookahead.peek(kw::extensions) {
+        let extensions = parse_extensions(state, input)?;
+        state.extensions = Some(extensions);
     } else {
         return Err(lookahead.error());
     }
@@ -92,4 +97,15 @@ fn parse_instance(state: &Variant, input: &mut ParseStream) -> Result<LitStr, sy
     }
 
     Ok(instance)
+}
+
+fn parse_extensions(state: &Variant, input: &mut ParseStream) -> Result<Extensions, syn::Error> {
+    let keyword = input.parse::<kw::extensions>()?;
+    let mut extensions = Extensions::new(keyword);
+
+    if state.extensions.is_some() {
+        return Err(syn::Error::new_spanned(keyword, "duplicate `extensions` field"));
+    }
+
+    Ok(extensions)
 }

@@ -34,7 +34,8 @@ enum Error<'a> {
     #[problem(
         title = "Transaction Failed",
         detail = "{detail}",
-        instance = "{{BASE_URL}}/accounts/{account_id}/transactions/{transaction_id}"
+        instance = "{{BASE_URL}}/accounts/{account_id}/transactions/{transaction_id}",
+        extensions
     )]
     Transaction { account_id: Cow<'a, str>, transaction_id: Uuid, detail: TransactionErrorDetails },
 }
@@ -111,6 +112,7 @@ async fn post_transaction(
             detail: TransactionErrorDetails { account_balance: previous_balance, delta: tx.delta },
         })
     } else {
+        account.balance = new_balance as u32;
         Ok(())
     };
 
