@@ -1,29 +1,29 @@
 error: duplicate `type_` field
- --> tests/compile-fail/duplicate_fields.rs:5:31
+ --> tests/compile_fail/duplicate_fields.rs:5:31
   |
 5 |     #[problem(type_ = "KIND", type_ = "kind")]
   |                               ^^^^^
 
 error: duplicate `status` field
-  --> tests/compile-fail/duplicate_fields.rs:11:29
+  --> tests/compile_fail/duplicate_fields.rs:11:29
    |
 11 |     #[problem(status = 200, status = 400)]
    |                             ^^^^^^
 
 error: duplicate `title` field
-  --> tests/compile-fail/duplicate_fields.rs:17:37
+  --> tests/compile_fail/duplicate_fields.rs:17:37
    |
 17 |     #[problem(title = "Kind Error", title = "Error Kind")]
    |                                     ^^^^^
 
 error: duplicate `detail` field
-  --> tests/compile-fail/duplicate_fields.rs:23:39
+  --> tests/compile_fail/duplicate_fields.rs:23:39
    |
 23 |     #[problem(detail = "the details", detail = "other details")]
    |                                       ^^^^^^
 
 error: duplicate `instance` field
-  --> tests/compile-fail/duplicate_fields.rs:29:31
+  --> tests/compile_fail/duplicate_fields.rs:29:31
    |
 29 |     #[problem(instance = "1", instance = "2")]
    |                               ^^^^^^^^

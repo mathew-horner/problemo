@@ -48,11 +48,6 @@ pub(crate) fn option_status(value: Option<&LitInt>) -> TokenStream {
     })
 }
 
-/// Return `TokenStream` that optionally wraps the inner value in a `Cow`.
-pub(crate) fn option_cow(value: Option<impl ToTokens>) -> TokenStream {
-    option(value, |value| quote!(Some(::std::borrow::Cow::Borrowed(#value))))
-}
-
 /// Return `TokenStream` that tokenizes the given `Option`.
 pub(crate) fn option<T: ToTokens>(
     value: Option<T>,

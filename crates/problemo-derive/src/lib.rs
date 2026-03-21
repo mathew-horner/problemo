@@ -1,9 +1,10 @@
 extern crate proc_macro;
 
+use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{ItemEnum, parse_macro_input};
 
-use crate::codegen::{option_cow, option_status, variant_pattern, variant_pattern_ignore_all};
+use crate::codegen::{option_status, variant_pattern, variant_pattern_ignore_all};
 use crate::variant::Variant;
 
 mod codegen;
@@ -27,36 +28,28 @@ pub fn derive_problem(input: proc_macro::TokenStream) -> proc_macro::TokenStream
     let mut detail_arms = Vec::new();
     let mut instance_arms = Vec::new();
 
+    fn fstring(value: &syn::LitStr) -> TokenStream {
+        quote! {{
+            let mut fstring = format!(#value);
+            for (key, value) in ::problemo::globals() {
+                fstring = fstring.replace(&format!("{{{key}}}"), value);
+            }
+            Some(std::borrow::Cow::Owned(fstring))
+        }}
+    }
+
     for variant in variants {
         let variant_pattern_ignore_all = variant_pattern_ignore_all(ident, &variant.node);
-        let type_ = option_cow(variant.type_.as_ref());
-        let status = option_status(variant.status.as_ref());
-        let title = option_cow(variant.title.as_ref());
-
         let variant_pattern = variant_pattern(ident, &variant);
-        let detail = codegen::option(variant.detail.as_ref(), |value| {
-            quote! {{
-                let mut detail = format!(#value);
-                for (key, value) in ::problemo::globals() {
-                    detail = detail.replace(&format!("{{{key}}}"), value);
-                }
-                Some(std::borrow::Cow::Owned(detail))
-            }}
-        });
+        let status = option_status(variant.status.as_ref());
+        let type_ = codegen::option(variant.type_.as_ref(), fstring);
+        let title = codegen::option(variant.title.as_ref(), fstring);
+        let detail = codegen::option(variant.detail.as_ref(), fstring);
+        let instance = codegen::option(variant.instance.as_ref(), fstring);
 
-        let instance = codegen::option(variant.instance.as_ref(), |value| {
-            quote! {{
-                let mut instance = format!(#value);
-                for (key, value) in ::problemo::globals() {
-                    instance = instance.replace(&format!("{{{key}}}"), value);
-                }
-                Some(std::borrow::Cow::Owned(instance))
-            }}
-        });
-
-        type_arms.push(quote!(#variant_pattern_ignore_all => #type_));
+        type_arms.push(quote!(#variant_pattern => #type_));
         status_arms.push(quote!(#variant_pattern_ignore_all => #status));
-        title_arms.push(quote!(#variant_pattern_ignore_all => #title));
+        title_arms.push(quote!(#variant_pattern => #title));
         detail_arms.push(quote!(#variant_pattern => #detail));
         instance_arms.push(quote!(#variant_pattern => #instance));
     }

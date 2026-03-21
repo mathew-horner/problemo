@@ -444,6 +444,7 @@ name = "problemo-derive"
 version = "0.1.0"
 dependencies = [
  "http",
+ "problemo",
  "proc-macro2",
  "quote",
  "syn",
