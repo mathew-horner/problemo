@@ -3,36 +3,18 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
 use axum::response::NoContent;
 use axum::routing::post;
 use axum::{Json, Router};
-use problemo::{Builder, Problem};
+use problemo::Problem;
+use problemo_derive::Problem;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[derive(Problem)]
 enum Error<'a> {
+    #[problem(status = 400)]
     Transaction { account_id: Cow<'a, str>, transaction_id: Uuid, details: TransactionDetails },
-}
-
-impl From<Error<'_>> for Problem {
-    fn from(error: Error<'_>) -> Self {
-        match error {
-            Error::Transaction { account_id, transaction_id, details } => Builder::new()
-                .type_("http://localhost:3000/errors/transaction")
-                .status(StatusCode::BAD_REQUEST)
-                .title("Transaction Error")
-                .detail(format!(
-                    "Transaction failed with a delta of ${} on an account balance of ${}",
-                    details.delta, details.account_balance
-                ))
-                .instance(format!(
-                    "http://localhost:3000/accounts/{account_id}/transactions/{transaction_id}"
-                ))
-                .extensions(details)
-                .build(),
-        }
-    }
 }
 
 #[derive(Serialize)]
